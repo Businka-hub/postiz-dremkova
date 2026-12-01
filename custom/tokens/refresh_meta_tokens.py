@@ -17,6 +17,8 @@ import json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.r
 
 GRAPH = "https://graph.facebook.com/v21.0/"
 APPLY = "--apply" in sys.argv
+# --skip-org Gutiva,GET24 : leave channels of these organizations untouched (e.g. stopped client projects)
+SKIP = set(sys.argv[sys.argv.index("--skip-org") + 1].split(",")) if "--skip-org" in sys.argv else set()
 SAFE = re.compile(r"^[A-Za-z0-9_]+$")
 
 
@@ -89,6 +91,9 @@ by_ig = {p["instagram_business_account"]["id"]: p for p in pages.values() if p.g
 
 updates, backup, missing = [], [], []
 for iid, org, prov, name, internal, token, rtoken, exp, need in rows:
+    if org in SKIP:
+        print(f"skip     {org} | {prov} | {name[:30]}")
+        continue
     current = token.split("___")[0]
     if alive(current, internal) and need == "f":
         print(f"ok       {org} | {prov} | {name[:30]}")
@@ -131,6 +136,8 @@ psql(sql)
 
 bad = 0
 for iid, _org, prov, name, internal, *_ in rows:
+    if _org in SKIP:
+        continue
     tok = psql(f'''select token from "Integration" where id = '{iid}';''')[0][0].split("___")[0]
     if not alive(tok, internal):
         bad += 1
