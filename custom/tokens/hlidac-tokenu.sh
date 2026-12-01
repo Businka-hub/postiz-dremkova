@@ -81,4 +81,11 @@ if [ -n "$KONEC_PRISTUPU" ] && [ "$HODINA" = "10" ]; then
   KOD=$(poslat "⏳ Postiz: $KONEC_PRISTUPU skončí Facebooku přístup k vašim stránkám a Instagramům (Meta ho dává na 90 dní od přihlášení). Do té doby se v postiz.dremkova.com znovu přihlaste u JEDNOHO kanálu (kterýkoli, Add Channel → stejná stránka). Ostatní obnovím automaticky do hodiny.")
   echo "$(date '+%F %T') varování: přístup končí $KONEC_PRISTUPU, telegram $KOD" >> "$LOG"
 fi
+# Meta: ověření appky Postiz Dremkova (Access verification) do 15. 12. 2026 — bez něj může Meta omezit publikování.
+# Připomínka 3.–15. 12. v 10:00, dokud neexistuje $STAV_DIR/meta-overeni-odeslano (touch po odeslání formuláře).
+DNES=$(date +%Y%m%d)
+if [ "$HODINA" = "10" ] && [ "$DNES" -ge 20261203 ] && [ "$DNES" -le 20261215 ] && [ ! -f "$STAV_DIR/meta-overeni-odeslano" ]; then
+  KOD=$(poslat "📋 Meta: do 15. 12. je potřeba odeslat ověření appky Postiz Dremkova (Access verification). Bez něj může Meta Postizu omezit Facebook a Instagram u všech značek. Potřebuje hotový web dremkova.com se službou správy sociálních sítí a s IČO a sídlem. Podklady: Desktop\\Dremkova WEB\\META-OVERENI-POZADAVKY.md")
+  echo "$(date '+%F %T') připomínka ověření Mety, telegram $KOD" >> "$LOG"
+fi
 rm -f "$NOVE"
