@@ -99,6 +99,29 @@ services:
     depends_on:
       postiz-postgres: { condition: service_healthy }
 
+  # every published Instagram / Facebook post also goes to the Story of the same channel (owner 3. 12. 2026)
+  postiz-stories:
+    build: ../custom/postiz-stories
+    image: postiz-stories:local
+    container_name: postiz-stories
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://postiz:${POSTGRES_PASSWORD}@postiz-postgres:5432/postiz
+      API_URL: http://postiz:5000/api/public/v1
+      # client organizations are left alone (stopped projects / client accounts)
+      SKIP_ORGS: ${STORIES_SKIP_ORGS:-Gutiva,GET24,Newtone}
+      POLL_SECONDS: "300"
+      TZ: Europe/Prague
+    volumes:
+      - postiz-stories-data:/data
+      - postiz-uploads:/uploads:ro
+    networks: [postiz-network]
+    mem_limit: 256m
+    logging: *logging
+    depends_on:
+      postiz-postgres: { condition: service_healthy }
+      postiz: { condition: service_healthy }
+
   temporal-elasticsearch:
     image: elasticsearch:7.17.27
     container_name: temporal-elasticsearch
@@ -175,6 +198,7 @@ volumes:
   postiz-config:
   postiz-uploads:
   postiz-guard-data:
+  postiz-stories-data:
   temporal-elasticsearch-data:
   temporal-postgres-data:
 
