@@ -88,6 +88,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${GUARD_TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${GUARD_TELEGRAM_CHAT_ID:-}
       ALERT_WEBHOOK_URL: ${GUARD_WEBHOOK_URL:-}
+      # daily "next 24 h" summary; GUARD_SUMMARY_HOUR=99 in .env switches it off (owner 3. 12. 2026: too many messages)
+      SUMMARY_HOUR: ${GUARD_SUMMARY_HOUR:-8}
       TZ: Europe/Prague
     volumes:
       - postiz-guard-data:/data
