@@ -11,9 +11,16 @@ story on the same channel through that organization's public API (type "now"):
 Text-only posts are skipped (a story needs a photo or a video). Every source post is handled once: the result is
 kept in STATE_FILE; a failed attempt is retried at most MAX_TRIES times. Nothing is ever deleted or edited.
 
+False errors from Instagram (added 13. 12. 2026): since 10. 12. 2026 Instagram answers media_publish for @wishme_tips
+image posts with error 2207051 ("Instagram blocked your request") although the post IS live on the profile. Postiz then
+marks the post ERROR, so it is red in the calendar and gets no story. heal_false_errors() checks such recent posts
+(HEAL_HOURS) against the channel's real media list (same caption start, published within 20 min) and only then sets
+state PUBLISHED + releaseURL; the normal mirror then makes the story (not when healed more than STORY_MAX_AGE_H
+hours late). Posts that are not on the profile stay ERROR.
+
 Run: python stories.py [--dry-run] [--once]     (the container runs it without arguments)
 """
-import datetime as dt, io, json, os, sys, time, urllib.error, urllib.request, uuid
+import datetime as dt, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 import psycopg
 from PIL import Image, ImageEnhance, ImageFilter
 
@@ -29,6 +36,10 @@ DRY = "--dry-run" in sys.argv
 ONCE = "--once" in sys.argv or DRY
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm")
 W, H = 1080, 1920
+GRAPH = "https://graph.facebook.com/v21.0"
+HEAL_HOURS = int(os.environ.get("HEAL_HOURS", "6"))
+STORY_MAX_AGE_H = 3  # a post healed later than this gets no story (a pile of stale stories looks like spam)
+TOKEN_RE = re.compile(r"(EAA|IGA)[A-Za-z0-9_\-]{10,}")
 
 
 def log(*a):
@@ -141,10 +152,63 @@ def make_story(row):
     return "ok", f"{kind}, story post {res[0]['postId']}"
 
 
+def _norm(text):
+    return re.sub(r"\W+", "", (text or "").lower())[:60]
+
+
+def heal_false_errors(conn, state):
+    """Instagram post marked ERROR "blocked your request" but really published -> PUBLISHED + releaseURL."""
+    with conn.cursor() as cur:
+        cur.execute('''select p.id, p.content, p."publishDate", split_part(i.token, '___', 1), i."internalId", i.name
+                       from "Post" p join "Integration" i on i.id = p."integrationId"
+                       where p."deletedAt" is null and p."parentPostId" is null and p.state = 'ERROR'
+                         and i."deletedAt" is null and i."providerIdentifier" = 'instagram'
+                         and p.error like '%%blocked your request%%'
+                         and p."publishDate" >= (now() at time zone 'utc') - make_interval(hours => %s)''', (HEAL_HOURS,))
+        rows = cur.fetchall()
+    media_cache = {}
+    for pid, content, when, token, igid, channel in rows:
+        try:
+            if igid not in media_cache:
+                q = urllib.parse.urlencode({"fields": "id,caption,timestamp,permalink", "limit": 30, "access_token": token})
+                with urllib.request.urlopen(f"{GRAPH}/{igid}/media?{q}", timeout=30) as r:
+                    media_cache[igid] = json.load(r).get("data", [])
+            want = _norm(content)
+            hit = None
+            for m in media_cache[igid]:
+                ts = dt.datetime.strptime(m["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")
+                if abs((ts - when).total_seconds()) <= 20 * 60 and want and _norm(m.get("caption")).startswith(want[:40]):
+                    hit = m
+                    break
+        except urllib.error.HTTPError as e:
+            log("HEAL ERROR", channel, pid, "- HTTP", e.code, TOKEN_RE.sub("***", e.read()[:200].decode("utf-8", "replace")))
+            continue
+        except Exception as e:
+            log("HEAL ERROR", channel, pid, "-", type(e).__name__, TOKEN_RE.sub("***", str(e)[:200]))
+            continue
+        if not hit:
+            log("HEAL NONE", channel, pid, "- not on the profile, stays ERROR")
+            continue
+        if DRY:
+            log("HEAL DRY", channel, pid, "->", hit["permalink"])
+            continue
+        with conn.cursor() as cur:
+            cur.execute('''update "Post" set state = 'PUBLISHED', "releaseURL" = %s, "releaseId" = %s, error = null
+                           where id = %s and state = 'ERROR' ''', (hit["permalink"], hit["id"], pid))
+        conn.commit()
+        log("HEAL OK", channel, pid, "->", hit["permalink"])
+        if (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - when).total_seconds() > STORY_MAX_AGE_H * 3600:
+            state["posts"][pid] = {"result": "skip", "info": "healed late, no story", "tries": 0,
+                                   "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            save_state(state)
+
+
 def tick(state):
     start = state["start"]
-    with psycopg.connect(DB, connect_timeout=10) as conn, conn.cursor() as cur:
-        rows = candidates(cur, start)
+    with psycopg.connect(DB, connect_timeout=10) as conn:
+        heal_false_errors(conn, state)
+        with conn.cursor() as cur:
+            rows = candidates(cur, start)
     for row in rows:
         pid, prov, channel, org = row[0], row[2], row[3], row[4]
         done = state["posts"].get(pid, {})
