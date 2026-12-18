@@ -21,3 +21,9 @@ dist
 .git
 .github
 reports
+# Zalohy, logy a exporty na serveru nikdy do build contextu (27. 11. 2026: backups 8,7 GB nafoukly context na 9,2 GB a zaplnily disk)
+backups
+build*.log
+*.tar
+*.tgz
+*.dump
